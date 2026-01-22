@@ -1,10 +1,18 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { Emotion, VisualStyle, AspectRatio, ImageSize, ThumbnailRequest, ModelTier } from '../types';
 
 interface ThumbnailFormProps {
   onSubmit: (request: ThumbnailRequest) => void;
   isGenerating: boolean;
 }
+
+const STANDARD_RATIOS = [
+  AspectRatio.SQUARE_1_1,
+  AspectRatio.PORTRAIT_2_3,
+  AspectRatio.LANDSCAPE_3_2,
+  AspectRatio.PORTRAIT_3_4,
+  AspectRatio.LANDSCAPE_4_3,
+];
 
 const ThumbnailForm: React.FC<ThumbnailFormProps> = ({ onSubmit, isGenerating }) => {
   const [imageBase64, setImageBase64] = useState<string | null>(null);
@@ -13,11 +21,18 @@ const ThumbnailForm: React.FC<ThumbnailFormProps> = ({ onSubmit, isGenerating })
   const [emotion, setEmotion] = useState<Emotion>(Emotion.EXCITED);
   const [style, setStyle] = useState<VisualStyle>(VisualStyle.FUN_COLORFUL);
   const [intensity, setIntensity] = useState<number>(75);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>(AspectRatio.LANDSCAPE_16_9);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>(AspectRatio.SQUARE_1_1);
   const [imageSize, setImageSize] = useState<ImageSize>(ImageSize.SIZE_1K);
   const [tier, setTier] = useState<ModelTier>(ModelTier.STANDARD);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Reset aspect ratio to a standard one if switching to Standard tier while a Pro ratio is selected
+  useEffect(() => {
+    if (tier === ModelTier.STANDARD && !STANDARD_RATIOS.includes(aspectRatio)) {
+      setAspectRatio(AspectRatio.SQUARE_1_1);
+    }
+  }, [tier, aspectRatio]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -189,9 +204,19 @@ const ThumbnailForm: React.FC<ThumbnailFormProps> = ({ onSubmit, isGenerating })
             onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
             className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 outline-none appearance-none"
           >
-             {Object.values(AspectRatio).map((ratio) => (
-              <option key={ratio} value={ratio}>{ratio}</option>
-            ))}
+             {Object.values(AspectRatio).map((ratio) => {
+               const isPro = !STANDARD_RATIOS.includes(ratio);
+               return (
+                <option 
+                  key={ratio} 
+                  value={ratio}
+                  disabled={tier === ModelTier.STANDARD && isPro}
+                  className={tier === ModelTier.STANDARD && isPro ? 'text-slate-500' : ''}
+                >
+                  {ratio} {isPro ? '(Pro Plan)' : ''}
+                </option>
+               );
+             })}
           </select>
         </div>
 

@@ -1,10 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { ThumbnailRequest, GeneratedThumbnail, ModelTier } from "../types";
 
-// We use 'any' for window to access aistudio properties to avoid conflicts 
-// with potentially existing global type definitions of Window or AIStudio.
-
 export const checkApiKey = async (): Promise<boolean> => {
+  // Use explicit type casting to access aistudio properties on window
+  // avoiding global interface extension conflicts
   const win = window as any;
   if (win.aistudio && win.aistudio.hasSelectedApiKey) {
     return await win.aistudio.hasSelectedApiKey();
@@ -27,6 +26,70 @@ const getModel = () => {
     throw new Error("API Key not found. Please select a key.");
   }
   return new GoogleGenAI({ apiKey });
+};
+
+const addWatermark = (base64Image: string): Promise<string> => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(base64Image);
+        return;
+      }
+
+      // Draw original image
+      ctx.drawImage(img, 0, 0);
+
+      // Watermark configuration
+      const text = "ThumbGen AI • Standard";
+      const fontSize = Math.max(24, Math.floor(img.width * 0.04));
+      ctx.font = `800 ${fontSize}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      
+      // Styling: Low opacity, with both fill and stroke for visibility on all backgrounds
+      ctx.globalAlpha = 0.12; // Very low opacity
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.5;
+
+      // Rotation angle
+      const angle = -Math.PI / 6; // -30 degrees
+
+      // Grid spacing calculation
+      const textMetrics = ctx.measureText(text);
+      const cellWidth = textMetrics.width * 1.5; // Horizontal spacing
+      const cellHeight = fontSize * 4;           // Vertical spacing
+
+      // Tiled drawing loop
+      // We draw well outside the canvas bounds to ensure rotation doesn't leave corners empty
+      for (let y = -img.height; y < img.height * 2; y += cellHeight) {
+        // Offset alternate rows for a brick pattern look
+        const offsetX = (y / cellHeight) % 2 === 0 ? 0 : cellWidth / 2;
+        
+        for (let x = -img.width; x < img.width * 2; x += cellWidth) {
+          ctx.save();
+          ctx.translate(x + offsetX, y);
+          ctx.rotate(angle);
+          ctx.strokeText(text, 0, 0);
+          ctx.fillText(text, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+        console.error("Failed to load image for watermarking");
+        resolve(base64Image);
+    };
+    img.src = base64Image;
+  });
 };
 
 export const generateThumbnail = async (request: ThumbnailRequest): Promise<GeneratedThumbnail> => {
@@ -99,6 +162,11 @@ export const generateThumbnail = async (request: ThumbnailRequest): Promise<Gene
 
     if (!imageUrl) {
       throw new Error("No image generated.");
+    }
+
+    // Apply watermark if using Standard tier
+    if (request.tier === ModelTier.STANDARD) {
+        imageUrl = await addWatermark(imageUrl);
     }
 
     return {
